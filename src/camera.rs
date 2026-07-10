@@ -1,4 +1,7 @@
-use std::io::{BufWriter, Write, stdout};
+use std::{
+    fmt::Write as FmtWrite,
+    io::{BufWriter, Write, stdout},
+};
 
 use crate::hittable::Hittable;
 use crate::interval::Interval;
@@ -81,7 +84,8 @@ impl Camera {
             .map(|j| {
                 eprintln!("Rendering scanline: {}/{}", j + 1, self.image_height);
 
-                let mut row = String::new();
+                let mut row = String::with_capacity(self.image_width * 12);
+                let mut rng = rand::thread_rng();
 
                 for i in 0..self.image_width {
                     let mut pixel_color = Color::new(0.0, 0.0, 0.0);
@@ -89,11 +93,12 @@ impl Camera {
                     // Keep samples for one pixel together. The expensive outer
                     // work is already split across threads by scanline/pixel.
                     for _sample in 0..self.samples_per_pixel {
-                        let r = self.get_ray(i, j);
-                        pixel_color += ray_color(&r, self.max_depth, world);
+                        let r = self.get_ray(i, j, &mut rng);
+                        pixel_color += ray_color(&r, self.max_depth, world, &mut rng);
                     }
 
-                    row.push_str(&color_to_ppm_line(pixel_color, self.samples_per_pixel));
+                    let (ir, ig, ib) = color_to_rgb(pixel_color, self.samples_per_pixel);
+                    writeln!(&mut row, "{} {} {}", ir, ig, ib).unwrap();
                 }
 
                 row
@@ -107,8 +112,7 @@ impl Camera {
         eprintln!("Done.");
     }
 
-    fn pixel_sample_square(&self) -> Vec3 {
-        let mut rng = rand::thread_rng();
+    fn pixel_sample_square<R: Rng + ?Sized>(&self, rng: &mut R) -> Vec3 {
         let px = -0.5 + rng.r#gen::<f64>();
         let py = -0.5 + rng.r#gen::<f64>();
 
@@ -149,36 +153,45 @@ impl Camera {
         self.defocus_disk_v = self.v * defocus_radius;
     }
 
-    fn get_ray(&self, i: usize, j: usize) -> Ray {
+    fn get_ray<R: Rng + ?Sized>(&self, i: usize, j: usize, rng: &mut R) -> Ray {
         let pixel_center =
             self.pixel00_loc + (i as f64 * self.pixel_delta_u) + (j as f64 * self.pixel_delta_v);
 
-        let pixel_sample = pixel_center + self.pixel_sample_square();
+        let pixel_sample = pixel_center + self.pixel_sample_square(rng);
 
         let ray_origin = if self.defocus_angle <= 0.0 {
             self.center
         } else {
-            self.defocus_disk_sample()
+            self.defocus_disk_sample(rng)
         };
         let ray_direction = pixel_sample - ray_origin;
 
         Ray::new(ray_origin, ray_direction)
     }
 
-    fn defocus_disk_sample(&self) -> Point3 {
-        let p = Vec3::random_in_unit_disk();
+    fn defocus_disk_sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Point3 {
+        let p = loop {
+            let p = Vec3::new(
+                rng.r#gen::<f64>() * 2.0 - 1.0,
+                rng.r#gen::<f64>() * 2.0 - 1.0,
+                0.0,
+            );
+            if p.length_squared() < 1.0 {
+                break p;
+            }
+        };
         self.center + p.x * self.defocus_disk_u + p.y * self.defocus_disk_v
     }
 }
 
-fn ray_color(r: &Ray, depth: usize, world: &(impl Hittable + Sync)) -> Color {
+fn ray_color<R: Rng>(r: &Ray, depth: usize, world: &(impl Hittable + Sync), rng: &mut R) -> Color {
     if depth == 0 {
         return Color::new(0.0, 0.0, 0.0);
     }
 
     if let Some(rec) = world.hit(r, Interval::new(0.001, f64::INFINITY)) {
-        if let Some((attenuation, scattered)) = rec.mat.scatter(r, &rec) {
-            return attenuation * ray_color(&scattered, depth - 1, world);
+        if let Some((attenuation, scattered)) = rec.mat.scatter(r, &rec, rng) {
+            return attenuation * ray_color(&scattered, depth - 1, world, rng);
         }
         return Color::new(0.0, 0.0, 0.0);
     }
@@ -189,7 +202,7 @@ fn ray_color(r: &Ray, depth: usize, world: &(impl Hittable + Sync)) -> Color {
     (1.0 - a) * Color::new(1.0, 1.0, 1.0) + a * Color::new(0.5, 0.7, 1.0)
 }
 
-fn color_to_ppm_line(pixel_color: Color, samples_per_pixel: usize) -> String {
+fn color_to_rgb(pixel_color: Color, samples_per_pixel: usize) -> (i32, i32, i32) {
     let scale = 1.0 / samples_per_pixel as f64;
 
     let mut r = pixel_color.x * scale;
@@ -206,7 +219,7 @@ fn color_to_ppm_line(pixel_color: Color, samples_per_pixel: usize) -> String {
     let ig = (256.0 * intensity.clamp(g)) as i32;
     let ib = (256.0 * intensity.clamp(b)) as i32;
 
-    format!("{} {} {}\n", ir, ig, ib)
+    (ir, ig, ib)
 }
 
 fn linear_to_gamma(linear_component: f64) -> f64 {

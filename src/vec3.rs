@@ -1,3 +1,4 @@
+use rand::RngCore;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub};
 
 #[derive(Debug, Clone, Copy)]
@@ -52,9 +53,28 @@ impl Vec3 {
         )
     }
 
+    pub fn random_range_with_rng<R: RngCore + ?Sized>(rng: &mut R, min: f64, max: f64) -> Self {
+        Vec3::new(
+            random_f64(rng) * (max - min) + min,
+            random_f64(rng) * (max - min) + min,
+            random_f64(rng) * (max - min) + min,
+        )
+    }
+
     pub fn random_unit_vector() -> Self {
         loop {
             let p = Self::random_range(-1.0, 1.0);
+            let lensq = p.length_squared();
+
+            if 1e-160 < lensq && lensq <= 1.0 {
+                return p / lensq.sqrt();
+            }
+        }
+    }
+
+    pub fn random_unit_vector_with_rng<R: RngCore + ?Sized>(rng: &mut R) -> Self {
+        loop {
+            let p = Self::random_range_with_rng(rng, -1.0, 1.0);
             let lensq = p.length_squared();
 
             if 1e-160 < lensq && lensq <= 1.0 {
@@ -180,3 +200,8 @@ impl Div<f64> for Vec3 {
 
 pub type Color = Vec3;
 pub type Point3 = Vec3;
+
+fn random_f64<R: RngCore + ?Sized>(rng: &mut R) -> f64 {
+    const SCALE: f64 = 1.0 / ((1u64 << 53) as f64);
+    ((rng.next_u64() >> 11) as f64) * SCALE
+}

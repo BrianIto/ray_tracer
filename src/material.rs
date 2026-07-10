@@ -3,10 +3,11 @@ use crate::{
     ray::Ray,
     vec3::{Color, Vec3},
 };
-use rand::Rng;
+use rand::RngCore;
 
 pub trait Material: Send + Sync {
-    fn scatter(&self, ray_in: &Ray, rec: &HitRecord) -> Option<(Color, Ray)>;
+    fn scatter(&self, ray_in: &Ray, rec: &HitRecord, rng: &mut dyn RngCore)
+    -> Option<(Color, Ray)>;
 }
 
 pub struct Lambertian {
@@ -20,8 +21,13 @@ impl Lambertian {
 }
 
 impl Material for Lambertian {
-    fn scatter(&self, _ray_in: &Ray, rec: &HitRecord) -> Option<(Color, Ray)> {
-        let mut scatter_direction = rec.normal + Vec3::random_unit_vector();
+    fn scatter(
+        &self,
+        _ray_in: &Ray,
+        rec: &HitRecord,
+        rng: &mut dyn RngCore,
+    ) -> Option<(Color, Ray)> {
+        let mut scatter_direction = rec.normal + Vec3::random_unit_vector_with_rng(rng);
 
         if scatter_direction.near_zero() {
             scatter_direction = rec.normal;
@@ -46,9 +52,17 @@ impl Metal {
 }
 
 impl Material for Metal {
-    fn scatter(&self, ray_in: &Ray, rec: &HitRecord) -> Option<(Color, Ray)> {
+    fn scatter(
+        &self,
+        ray_in: &Ray,
+        rec: &HitRecord,
+        rng: &mut dyn RngCore,
+    ) -> Option<(Color, Ray)> {
         let reflected = ray_in.direction.unit_vector().reflect(&rec.normal);
-        let scattered = Ray::new(rec.p, reflected + self.fuzz * Vec3::random_unit_vector());
+        let scattered = Ray::new(
+            rec.p,
+            reflected + self.fuzz * Vec3::random_unit_vector_with_rng(rng),
+        );
 
         if scattered.direction.dot(&rec.normal) > 0.0 {
             Some((self.albedo, scattered))
@@ -76,7 +90,12 @@ impl Dielectric {
 }
 
 impl Material for Dielectric {
-    fn scatter(&self, ray_in: &Ray, rec: &HitRecord) -> Option<(Color, Ray)> {
+    fn scatter(
+        &self,
+        ray_in: &Ray,
+        rec: &HitRecord,
+        rng: &mut dyn RngCore,
+    ) -> Option<(Color, Ray)> {
         let attenuation = Color::new(1.0, 1.0, 1.0);
         let ri = if rec.front_face {
             1.0 / self.refraction_index
@@ -89,8 +108,7 @@ impl Material for Dielectric {
         let sin_theta = (1.0 - cos_theta * cos_theta).sqrt();
 
         let cannot_refract = ri * sin_theta > 1.0;
-        let mut rng = rand::thread_rng();
-        let direction = if cannot_refract || Self::reflectance(cos_theta, ri) > rng.r#gen::<f64>() {
+        let direction = if cannot_refract || Self::reflectance(cos_theta, ri) > random_f64(rng) {
             unit_direction.reflect(&rec.normal)
         } else {
             unit_direction.refract(&rec.normal, ri)
@@ -98,4 +116,9 @@ impl Material for Dielectric {
 
         Some((attenuation, Ray::new(rec.p, direction)))
     }
+}
+
+fn random_f64<R: RngCore + ?Sized>(rng: &mut R) -> f64 {
+    const SCALE: f64 = 1.0 / ((1u64 << 53) as f64);
+    ((rng.next_u64() >> 11) as f64) * SCALE
 }
