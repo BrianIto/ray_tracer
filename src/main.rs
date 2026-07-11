@@ -29,8 +29,8 @@ fn main() {
 
     let mut cam = Camera::new();
     cam.aspect_ratio = 16.0 / 9.0;
-    cam.image_width = 800;
-    cam.samples_per_pixel = 100;
+    cam.image_width = 1080;
+    cam.samples_per_pixel = 120;
     cam.max_depth = 50;
 
     cam.vfov = 20.0;
@@ -55,8 +55,8 @@ fn random_scene() -> HittableList {
         ground_material,
     )));
 
-    for a in 0..11 {
-        for b in 0..11 {
+    for a in -8..11 {
+        for b in -8..11 {
             let choose_mat = rng.r#gen::<f64>();
             let center = Point3::new(
                 a as f64 + 0.9 * rng.r#gen::<f64>(),
