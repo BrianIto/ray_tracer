@@ -10,6 +10,10 @@ The purpose of creating this software is to showcase how Ray Tracer can work in 
 
 [Software Demo Video](https://youtu.be/SiP4bi_q3sk)
 
+![image](https://github.com/BrianIto/ray_tracer/blob/main/image_compressed.jpg?raw=true)
+The generation process is random, but the image will be something similar to this.
+
+
 # Development Environment
 
 <!--Describe the tools that you used to develop the software-->
